@@ -28,7 +28,8 @@ const testFiles = [
 	'test-download-keys.js',
 	'test-bulgarian-audio-flag.js',
 	'test-resolution.js',
-	'test-live-search.js'
+	'test-live-search.js',
+	'test-zamunda-life.js'
 ];
 
 // Check which test files actually exist

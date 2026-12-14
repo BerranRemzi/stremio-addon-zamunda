@@ -4,8 +4,8 @@ A Stremio addon that enables streaming torrents from Zamunda.net and ArenaBG.com
 
 ## ✨ Features
 
-- **Multi-Tracker Support**: Search Zamunda.net, Zamunda.ch, Zamunda.se, ArenaBG.com, and Zamunda.rip simultaneously
-- **Magnet Links**: Support for magnet link delivery (Zamunda.rip) alongside torrent files
+- **Multi-Tracker Support**: Search Zamunda.net, Zamunda.ch, Zamunda.se, ArenaBG.com, Zamunda.rip, and Zamunda.LIFE simultaneously
+- **Magnet Links**: Support for magnet link delivery (Zamunda.rip, Zamunda.LIFE) alongside torrent files
 - **Movie Streaming**: Stream movies directly from Bulgarian and public torrent sources
 - **Smart Search**: Intelligent movie title matching with year filtering
 - **Resolution Detection**: Automatic detection of video quality (480p, 576p, 720p, 1080p, 1440p, 4K/2160p, 8K, 3D variants)
@@ -25,7 +25,7 @@ A Stremio addon that enables streaming torrents from Zamunda.net and ArenaBG.com
 - **Node.js**: Version 20 or higher
 - **Tracker Credentials** (Optional): Valid Zamunda.net/Zamunda.ch/Zamunda.se and ArenaBG.com credentials (same for Zamunda trackers)
 - **OMDb API Key**: Optional, for enhanced movie title resolution
-- **Note**: Zamunda.rip works without credentials (public Torznab API)
+- **Note**: Zamunda.rip and Zamunda.LIFE work without credentials (public APIs)
 
 ## 🚀 Installation & Setup
 
@@ -53,6 +53,7 @@ ZAMUNDA_CH=false          # Zamunda.ch (requires credentials, GET-based login)
 ZAMUNDA_SE=false          # Zamunda.se (requires credentials, HTTP protocol)
 ARENABG_COM=false         # ArenaBG.com (requires credentials, two-step download)
 ZAMUNDA_RIP=false         # Zamunda.rip (public API, no credentials needed)
+ZAMUNDA_LIFE=false        # Zamunda.LIFE (public magnet search, no credentials needed)
 
 # Zamunda Credentials (Required if ZAMUNDA_NET=true)
 ZAMUNDA_NET_USERNAME=your_username
@@ -69,6 +70,9 @@ ZAMUNDA_SE_PASSWORD=your_password
 # ArenaBG Credentials (Required if ARENABG_COM=true)
 ARENABG_USERNAME=your_username
 ARENABG_PASSWORD=your_password
+
+# Zamunda.LIFE (Optional - max results per search, default: 100)
+ZAMUNDA_LIFE_LIMIT=100
 
 # OMDb API Key (Optional - improves title detection)
 OMDB_API_KEY=your_omdb_api_key
@@ -134,7 +138,7 @@ The addon is configured with the following specifications:
 - **Types**: Movies only
 - **Resources**: Streams
 - **ID Prefixes**: IMDb IDs (`tt`)
-- **Trackers**: Zamunda.net, Zamunda.ch, Zamunda.se, ArenaBG.com, Zamunda.rip
+- **Trackers**: Zamunda.net, Zamunda.ch, Zamunda.se, ArenaBG.com, Zamunda.rip, Zamunda.LIFE
 
 ## 🏗️ Architecture
 
@@ -148,9 +152,11 @@ The addon is configured with the following specifications:
 - **`zamunda-ch.js`**: Zamunda.ch API integration (GET-based login)
 - **`zamunda-se.js`**: Zamunda.se API integration (HTTP protocol)
 - **`zamunda-rip.js`**: Zamunda.rip Torznab API integration (public, no auth)
+- **`zamunda-life.js`**: Zamunda.LIFE public JSON search API integration (magnet archive over Zamunda.net/ArenaBG/Zelka, no auth)
 - **`zamunda-movie-parser.js`**: Zamunda.net/Zamunda.ch HTML parsing and torrent processing
 - **`zamunda-se-movie-parser.js`**: Zamunda.se HTML parsing (legacy structure)
 - **`zamunda-rip-parser.js`**: Torznab XML parsing and magnet link extraction
+- **`zamunda-life-parser.js`**: Zamunda.LIFE JSON response parsing and magnet stream formatting
 - **`arenabg.js`**: ArenaBG.com API integration with two-step download handling
 - **`arenabg-movie-parser.js`**: ArenaBG HTML parsing with Bulgarian audio detection
 - **`torrentFileManager.js`**: In-memory torrent file caching
@@ -178,9 +184,11 @@ stremio-addon-zamunda/
 ├── zamunda-ch.js              # Zamunda.ch API integration
 ├── zamunda-se.js              # Zamunda.se API integration
 ├── zamunda-rip.js             # Zamunda.rip Torznab API integration
+├── zamunda-life.js            # Zamunda.LIFE public JSON search API integration
 ├── zamunda-movie-parser.js    # Zamunda.net/Zamunda.ch HTML parsing
 ├── zamunda-se-movie-parser.js # Zamunda.se HTML parsing (legacy)
 ├── zamunda-rip-parser.js      # Torznab XML parsing for Zamunda.rip
+├── zamunda-life-parser.js     # Zamunda.LIFE JSON parsing and stream formatting
 ├── arenabg.js                 # ArenaBG.com API integration
 ├── arenabg-movie-parser.js    # ArenaBG HTML parsing with audio detection
 ├── torrentFileManager.js      # Torrent file caching
@@ -189,6 +197,7 @@ stremio-addon-zamunda/
 │   ├── test-zamunda-ch.js     # Zamunda.ch GET-based login tests
 │   ├── test-zamunda-se.js     # Zamunda.se HTTP protocol tests
 │   ├── test-zamunda-rip.js    # Zamunda.rip Torznab API tests
+│   ├── test-zamunda-life.js   # Zamunda.LIFE public JSON API tests
 │   ├── test-live-search.js    # Live search tests
 │   ├── test-bulgarian-audio-flag.js  # Bulgarian audio detection tests
 │   ├── test-download-keys.js  # ArenaBG download key extraction tests

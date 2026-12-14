@@ -2,11 +2,11 @@
 
 ## Project Overview
 **Type**: Stremio addon (Node.js application)  
-**Purpose**: Enables streaming torrents from Bulgarian trackers (Zamunda.net, Zamunda.ch, Zamunda.se, ArenaBG.com) and public Torznab APIs (Zamunda.rip) in Stremio  
+**Purpose**: Enables streaming torrents from Bulgarian trackers (Zamunda.net, Zamunda.ch, Zamunda.se, ArenaBG.com), public Torznab APIs (Zamunda.rip), and public magnet search (Zamunda.LIFE) in Stremio  
 **Runtime**: Node.js 20+ (tested with v24.9.0), npm 11+  
 **Framework**: stremio-addon-sdk v1.6.10  
 **Deployment**: Local server + Vercel serverless  
-**Tracker Count**: 5 total (4 authenticated Bulgarian trackers + 1 public Torznab API)
+**Tracker Count**: 6 total (4 authenticated Bulgarian trackers + 2 public APIs)
 
 ## Critical Setup Requirements
 
@@ -24,6 +24,8 @@ Required/Optional variables in `.env`:
 - `ARENABG_COM=true/false` (enable ArenaBG)
 - `ZAMUNDA_RIP=true/false` (enable Zamunda.rip - public, no credentials needed)
 - `ZAMUNDA_RIP_LIMIT=50` (optional, max results per search for Zamunda.rip, default: 50)
+- `ZAMUNDA_LIFE=true/false` (enable Zamunda.LIFE - public magnet search, no credentials needed)
+- `ZAMUNDA_LIFE_LIMIT=100` (optional, max results per search for Zamunda.LIFE, default: 100)
 - `ZAMUNDA_NET_USERNAME` and `ZAMUNDA_NET_PASSWORD` (Zamunda.net credentials, if enabled)
 - `ZAMUNDA_CH_USERNAME` and `ZAMUNDA_CH_PASSWORD` (Zamunda.ch credentials, if enabled)
 - `ZAMUNDA_SE_USERNAME` and `ZAMUNDA_SE_PASSWORD` (Zamunda.se credentials, if enabled)
@@ -31,7 +33,7 @@ Required/Optional variables in `.env`:
 - `OMDB_API_KEY` (optional, for better title matching)
 - `LOG_REQUEST_URL` (optional, for external logging)
 
-**Note**: At minimum `PORT` should be set. Trackers are optional. Zamunda.rip works without credentials (public API).
+**Note**: At minimum `PORT` should be set. Trackers are optional. Zamunda.rip and Zamunda.LIFE work without credentials (public APIs).
 
 ### Installation
 ```bash
@@ -62,12 +64,13 @@ node test/test-login.js           # Test Zamunda.net/ArenaBG authentication
 node test/test-zamunda-ch.js      # Test Zamunda.ch (GET-based login)
 node test/test-zamunda-se.js      # Test Zamunda.se (HTTP, old version)
 node test/test-zamunda-rip.js     # Test Zamunda.rip (public Torznab API)
+node test/test-zamunda-life.js    # Test Zamunda.LIFE (public magnet search API)
 node test/test-search-by-title.js # Search functionality across trackers
 node test/test-bulgarian-audio-flag.js # Audio detection
 ```
 
 **Test Requirements:**
-- `test-zamunda-rip.js`: ✅ Runs without credentials (public API)
+- `test-zamunda-rip.js` and `test-zamunda-life.js`: ✅ Run without credentials (public APIs)
 - Other tracker tests: Need valid `.env` with tracker credentials
 - All: Internet connection to reach trackers
 - All: Working tracker accounts (same credentials work for Zamunda.net/Zamunda.ch/Zamunda.se/ArenaBG)
@@ -79,17 +82,19 @@ node test/test-bulgarian-audio-flag.js # Audio detection
 - **`serverless.js`** - Vercel serverless function handler
 - **`src/addon.js`** - Main addon logic, stream handler, multi-tracker orchestration
 
-### Tracker APIs (5 separate implementations)
+### Tracker APIs (6 separate implementations)
 - **`src/trackers/zamunda.js`** - Zamunda.net (POST login, new HTML structure)
 - **`src/trackers/zamunda-ch.js`** - Zamunda.ch (GET login via URL params)
 - **`src/trackers/zamunda-se.js`** - Zamunda.se (HTTP protocol, `/catalogue.php` search)
 - **`src/trackers/zamunda-rip.js`** - Zamunda.rip (Public Torznab API, no authentication)
+- **`src/trackers/zamunda-life.js`** - Zamunda.LIFE (Public JSON magnet search over Zamunda.net archive/ArenaBG/Zelka, no authentication)
 - **`src/trackers/arenabg.js`** - ArenaBG.com (POST login, two-step download process)
 
 ### Parsers
 - **`src/parsers/zamunda-movie-parser.js`** - Parses Zamunda.net/Zamunda.ch HTML (newer structure)
 - **`src/parsers/zamunda-se-movie-parser.js`** - Parses Zamunda.se HTML (legacy structure from 10 years ago)
 - **`src/parsers/zamunda-rip-parser.js`** - Parses Torznab XML responses and extracts magnet links
+- **`src/parsers/zamunda-life-parser.js`** - Parses Zamunda.LIFE JSON responses and formats magnet streams
 - **`src/parsers/arenabg-movie-parser.js`** - Parses ArenaBG HTML with Bulgarian audio detection
 
 ### Utilities
@@ -105,11 +110,12 @@ node test/test-bulgarian-audio-flag.js # Audio detection
 ### Multi-Tracker System
 Addon supports **dynamic tracker enabling/disabling** via `.env`:
 ```env
-ZAMUNDA_NET=true    # Enable Zamunda.net (authenticated)
-ZAMUNDA_CH=false    # Disable Zamunda.ch (authenticated)
-ZAMUNDA_SE=false    # Disable Zamunda.se (authenticated)
-ARENABG_COM=false   # Disable ArenaBG (authenticated)
-ZAMUNDA_RIP=false   # Disable Zamunda.rip (public, no auth needed)
+ZAMUNDA_NET=false    # Enable Zamunda.net (authenticated)
+ZAMUNDA_CH=false     # Disable Zamunda.ch (authenticated)
+ZAMUNDA_SE=false     # Disable Zamunda.se (authenticated)
+ARENABG_COM=false    # Disable ArenaBG (authenticated)
+ZAMUNDA_RIP=false    # Disable Zamunda.rip (public, no auth needed)
+ZAMUNDA_LIFE=false   # Disable Zamunda.LIFE (public, no auth needed)
 ```
 Only enabled trackers are initialized in `addon.js`. All enabled trackers are searched **in parallel**, and results are combined.
 
@@ -136,6 +142,15 @@ Only enabled trackers are initialized in `addon.js`. All enabled trackers are se
 - **Features**: Year-aware filtering with ±1 year tolerance, resolution detection from title
 - **Stream format**: Returns name with resolution (e.g., "zamunda.rip\n1080p")
 - **Advantage**: No server-side storage of torrents, direct DHT/tracker network access
+
+### Zamunda.LIFE Public Magnet Search
+- **No authentication required**: Public JSON API at `/api/torrents?q={query}&offset={n}`
+- **Archive coverage**: Indexes magnet links from the Zamunda.net archive, ArenaBG and Zelka
+- **CRITICAL query sanitization**: Punctuation in queries (`.`, `-`, `,`, `?`, `'`) causes HTTP 500 or zero matches - queries are sanitized to letters/digits/spaces before the request
+- **Year extraction**: The `description` field carries the canonical title and release year (e.g. "Blade Runner 2049 ... (2017)"), preferred over the torrent name which may contain title numbers that look like years
+- **Pagination**: 20 items per page via `offset` (multiple pages fetched up to `ZAMUNDA_LIFE_LIMIT`)
+- **Stream format**: Returns name with resolution (e.g., "zamunda.life\n1080p") plus 🇧🇬 flag and size from API metadata
+- **Invalid magnets**: Records without a 40-char hex infoHash are skipped (site marks them as lost)
 
 ### Zamunda.ch Special Notes
 - **GET-based login**: `https://zamunda.ch/takelogin.php?username=X&password=Y`
@@ -179,11 +194,11 @@ const html = decoder.decode(response.data);
 ## Validation Steps
 
 ### Before Committing Code
-1. **Run full test suite**: `node test/run-all-tests.js` (must pass 9/9 tests)
+1. **Run full test suite**: `node test/run-all-tests.js` (must pass all tests)
 2. **Start server**: `npm start` (should start without errors)
 3. **Test manifest**: Visit `http://localhost:7000/manifest.json` (should return JSON)
 4. **Verify `.env` not committed**: Check `.gitignore` includes `.env`
-5. **Test with minimal config**: Run with only `PORT` and `ZAMUNDA_RIP=true` to verify public API works independently
+5. **Test with minimal config**: Run with only `PORT`, `ZAMUNDA_RIP=true` and `ZAMUNDA_LIFE=true` to verify public APIs work independently
 
 ### Testing New Tracker Features
 1. Add test file in `test/` directory
@@ -210,11 +225,13 @@ src/
     zamunda-ch.js     - Zamunda.ch API (GET login, authenticated)
     zamunda-se.js     - Zamunda.se API (HTTP, old version, authenticated)
     zamunda-rip.js    - Zamunda.rip API (Torznab, public)
+    zamunda-life.js   - Zamunda.LIFE API (JSON magnet search, public)
     arenabg.js        - ArenaBG API (authenticated)
   parsers/
     zamunda-movie-parser.js     - Parser for .net/.ch
     zamunda-se-movie-parser.js  - Parser for .se (legacy)
     zamunda-rip-parser.js       - Torznab XML parser for .rip
+    zamunda-life-parser.js      - JSON parser for .life
     arenabg-movie-parser.js     - Parser for ArenaBG
   utils/
     torrentFileManager.js       - In-memory LRU cache
@@ -222,11 +239,12 @@ src/
 
 ### Test Directory (`test/`)
 ```
-run-all-tests.js      - Test runner (runs all 9 tests)
+run-all-tests.js      - Test runner (runs all tests)
 test-login.js         - Zamunda.net/ArenaBG authentication tests
 test-zamunda-ch.js    - Zamunda.ch GET-based login tests
 test-zamunda-se.js    - Zamunda.se HTTP protocol tests
 test-zamunda-rip.js   - Zamunda.rip Torznab API tests (no credentials)
+test-zamunda-life.js  - Zamunda.LIFE JSON API tests (no credentials)
 test-search-by-title.js - Multi-tracker search tests
 test-bulgarian-audio-flag.js - Audio detection tests
 test-download-keys.js - ArenaBG download key extraction tests

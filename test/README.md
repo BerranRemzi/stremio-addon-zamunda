@@ -107,6 +107,22 @@ Tests Zamunda.rip Torznab API integration.
 node test/test-zamunda-rip.js
 ```
 
+### 8. `test-zamunda-life.js`
+Tests Zamunda.LIFE public JSON search API integration.
+
+**Features:**
+- Tests query sanitization (punctuation breaks the API with HTTP 500)
+- Tests canonical year extraction (description preferred over torrent name)
+- Tests live search with title and year filtering
+- Verifies magnet link parsing and infoHash extraction
+- Verifies stream formatting with resolution and BG audio flag
+- No credentials required (public API)
+
+**Run:**
+```bash
+node test/test-zamunda-life.js
+```
+
 ## Test Data
 
 - `Търсене » ArenaBG.html` - Saved search results page for "sing 2 2021"

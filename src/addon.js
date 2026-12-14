@@ -4,6 +4,7 @@ const ZamundaCHAPI = require('./trackers/zamunda-ch');
 const ZamundaSEAPI = require('./trackers/zamunda-se');
 const ArenaBGAPI = require('./trackers/arenabg');
 const ZamundaRIPAPI = require('./trackers/zamunda-rip');
+const ZamundaLifeAPI = require('./trackers/zamunda-life');
 require('dotenv').config();
 
 // Use environment variables
@@ -15,7 +16,8 @@ const TRACKERS_ENABLED = {
     zamundaCh: process.env.ZAMUNDA_CH === 'true',
     zamundaSe: process.env.ZAMUNDA_SE === 'true',
     arenabg: process.env.ARENABG_COM === 'true',
-    zamundaRip: process.env.ZAMUNDA_RIP === 'true'
+    zamundaRip: process.env.ZAMUNDA_RIP === 'true',
+    zamundaLife: process.env.ZAMUNDA_LIFE === 'true'
 };
 
 // Initialize tracker APIs based on configuration
@@ -56,6 +58,11 @@ if (TRACKERS_ENABLED.arenabg) {
 // Initialize Zamunda.rip if enabled
 if (TRACKERS_ENABLED.zamundaRip) {
     trackers.zamundaRip = new ZamundaRIPAPI({});
+}
+
+// Initialize Zamunda.LIFE if enabled
+if (TRACKERS_ENABLED.zamundaLife) {
+    trackers.zamundaLife = new ZamundaLifeAPI({});
 }
 
 console.log('Enabled trackers:', Object.keys(trackers).join(', '));
@@ -210,6 +217,17 @@ builder.defineStreamHandler(async function(args) {
             );
             trackerNames.push('zamundaRip');
             logTrackerSearch('zamundaRip');
+        }
+        
+        if (trackers.zamundaLife) {
+            searchPromises.push(
+                trackers.zamundaLife.searchByTitle(data.Title, data.Year).catch(err => {
+                    console.error('Zamunda.life search error:', err.message);
+                    return [];
+                })
+            );
+            trackerNames.push('zamundaLife');
+            logTrackerSearch('zamundaLife');
         }
         
         const searchResults = await Promise.all(searchPromises);
