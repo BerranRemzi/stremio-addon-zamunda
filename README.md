@@ -205,7 +205,7 @@ stremio-addon-zamunda/
 │   ├── run-all-tests.js       # Complete test runner
 │   └── README.md              # Test documentation
 ├── package.json               # Dependencies and scripts
-├── now.json                   # Vercel deployment configuration
+├── vercel.json                # Vercel deployment configuration
 └── README.md                  # This file
 ```
 

@@ -101,7 +101,7 @@ node test/test-bulgarian-audio-flag.js # Audio detection
 - **`src/utils/torrentFileManager.js`** - In-memory LRU cache (max 50 torrents, no filesystem)
 
 ### Configuration
-- **`now.json`** - Vercel deployment config (routes all traffic to `serverless.js`)
+- **`vercel.json`** - Vercel deployment config (routes all traffic to `serverless.js`)
 - **`package.json`** - Scripts: `npm start` (server), `npm test` (all tests)
 - **`.env`** - Credentials & tracker toggles (**NEVER commit this file**)
 
@@ -214,7 +214,7 @@ const html = decoder.decode(response.data);
 server.js             - Local HTTP server
 serverless.js         - Vercel handler
 package.json          - Dependencies & scripts
-now.json              - Vercel config
+vercel.json           - Vercel config
 .env                  - Credentials (NEVER commit)
 .env.example          - Template for .env
 .gitignore            - Excludes node_modules, .env, logs
