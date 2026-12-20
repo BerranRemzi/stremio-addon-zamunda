@@ -248,6 +248,40 @@ npm test
 - ✅ Check if Zamunda.net is accessible
 - ✅ Ensure account is not locked or suspended
 
+#### Zamunda.LIFE Returns No Streams (403 Errors)
+The zamunda.life API sits behind Cloudflare, which blocks server/datacenter IPs it scores as bot traffic. Deployments on Vercel/AWS are commonly affected, while the same searches work in a browser.
+
+- ✅ The addon already sends browser-like headers and minimal requests, and it pauses for 10 minutes after a 403 (circuit breaker) instead of hammering the block
+- ✅ The permanent fix is routing API calls through a relay on an IP that is not blocked. Set `ZAMUNDA_LIFE_PROXY_URL` to your relay's base URL - the addon will then request `{PROXY_URL}/api/torrents?...` instead of calling zamunda.life directly
+
+For example, add this route to any Node.js/Express server you control (e.g. your own VPS):
+
+```javascript
+// Relay for Zamunda.LIFE API - put this in your Express server
+const ZAMUNDA_LIFE = 'https://zamunda.life';
+app.get('/api/torrents', async (req, res) => {
+    try {
+        const upstream = await fetch(`${ZAMUNDA_LIFE}/api/torrents?${new URLSearchParams(req.query)}`, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                'Accept': 'application/json, text/plain, */*',
+                'Referer': `${ZAMUNDA_LIFE}/`,
+                'Origin': ZAMUNDA_LIFE
+            }
+        });
+        const body = await upstream.text();
+        res.status(upstream.status).type('application/json').send(body);
+    } catch (e) {
+        res.status(502).json({ error: e.message });
+    }
+});
+```
+
+Then set in `.env` (or Vercel project env vars):
+```ini
+ZAMUNDA_LIFE_PROXY_URL=https://your-server.example.com
+```
+
 ### Debug Information
 The addon provides detailed console output for debugging:
 - 🔍 Search operations

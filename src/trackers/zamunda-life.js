@@ -62,6 +62,11 @@ class ZamundaLifeAPI {
 
 		this.config = {
 			baseUrl: process.env.ZAMUNDA_LIFE_DOMAIN || 'https://zamunda.life',
+			// Optional prefix-style relay: requests are sent to
+			// {proxyUrl}/api/torrents?... instead of {baseUrl}/api/torrents?...
+			// Needed when Cloudflare blocks the server's egress IP (e.g. a
+			// Vercel deployment) - route through your own relay/proxy instead
+			proxyUrl: process.env.ZAMUNDA_LIFE_PROXY_URL || null,
 			// API hard-caps each response at 50 items (larger values are ignored)
 			pageSize: 50,
 			limit: finalLimit,
@@ -71,12 +76,16 @@ class ZamundaLifeAPI {
 			requestTimeoutMs: 15000,
 			maxAttempts: 3,
 			retryDelayMs: 750,
-			cacheTtlMs: 15 * 60 * 1000 // 15 minutes
+			cacheTtlMs: 15 * 60 * 1000, // 15 minutes
+			// After a Cloudflare 403 (IP blocked as bot traffic), stop hitting
+			// the API for this long instead of retrying into the block
+			blockedCooldownMs: 10 * 60 * 1000 // 10 minutes
 		};
 
 		this.movieParser = new ZamundaLifeParser(this.config.baseUrl);
 		this.initialized = false;
 		this.searchCache = new ResultCache(this.config.cacheTtlMs);
+		this.blockedUntil = 0;
 	}
 
 	/**
@@ -163,9 +172,21 @@ class ZamundaLifeAPI {
 	}
 
 	/**
+	 * The request root for API calls: the relay prefix when configured,
+	 * otherwise the site itself.
+	 * @returns {string} Base URL for /api/torrents requests
+	 */
+	getRequestBaseUrl() {
+		const proxy = (this.config.proxyUrl || '').trim().replace(/\/+$/, '');
+		return proxy || this.config.baseUrl;
+	}
+
+	/**
 	 * Fetch one page from the API with retries on transient errors.
-	 * 403/429 (Cloudflare rate-limiting) and network errors get a short
-	 * backoff retry; other HTTP errors fail immediately.
+	 * Network errors and 429 (rate limiting) get a short backoff retry.
+	 * A 403 means Cloudflare has blocked this server's IP as bot traffic -
+	 * it trips the circuit breaker (no more requests this cooldown) and is
+	 * NOT retried, because hammering the block only deepens it.
 	 * @param {string} sanitizedQuery - Sanitized search query
 	 * @param {number} offset - Page offset
 	 * @returns {Promise<Array>} Raw API items for this page
@@ -175,7 +196,7 @@ class ZamundaLifeAPI {
 
 		for (let attempt = 1; attempt <= this.config.maxAttempts; attempt++) {
 			try {
-				const response = await axios.get(`${this.config.baseUrl}/api/torrents`, {
+				const response = await axios.get(`${this.getRequestBaseUrl()}/api/torrents`, {
 					params: this.buildRequestParams(sanitizedQuery, offset),
 					timeout: this.config.requestTimeoutMs,
 					headers: this.buildRequestHeaders()
@@ -186,9 +207,16 @@ class ZamundaLifeAPI {
 				lastError = error;
 				const status = error.response ? error.response.status : null;
 
-				// Only transient errors are retried: Cloudflare 403/429 blocks
-				// and network-level failures (timeout, connection reset)
-				const transient = status === null || status === 403 || status === 429;
+				// 403 = Cloudflare IP block: stop immediately and cool down
+				if (status === 403) {
+					this.blockedUntil = Date.now() + this.config.blockedCooldownMs;
+					console.warn(`🚫 [Zamunda.life] 403 from Cloudflare (IP blocked as bot traffic) - pausing requests for ${Math.round(this.config.blockedCooldownMs / 1000)}s. Set ZAMUNDA_LIFE_PROXY_URL to route through a relay.`);
+					throw error;
+				}
+
+				// Only transient errors are retried: 429 rate limiting and
+				// network-level failures (timeout, connection reset)
+				const transient = status === null || status === 429;
 
 				if (!transient || attempt === this.config.maxAttempts) {
 					throw error;
@@ -224,6 +252,15 @@ class ZamundaLifeAPI {
 		if (cached) {
 			console.log(`📊 [Zamunda.life] Cache hit for "${sanitizedQuery}" (${cached.length} torrents)`);
 			return cached;
+		}
+
+		// Circuit breaker: while Cloudflare has this server's IP blocked, do
+		// not send more requests (they all fail and prolong the block).
+		// Cached results above are still served during the cooldown.
+		if (Date.now() < this.blockedUntil) {
+			const remaining = Math.round((this.blockedUntil - Date.now()) / 1000);
+			console.log(`🚫 [Zamunda.life] Blocked by Cloudflare, cooling down (${remaining}s left) - skipping "${sanitizedQuery}"`);
+			return [];
 		}
 
 		const movies = [];

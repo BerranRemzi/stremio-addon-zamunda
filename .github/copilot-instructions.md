@@ -27,6 +27,7 @@ Required/Optional variables in `.env`:
 - `ZAMUNDA_LIFE=true/false` (enable Zamunda.LIFE - public magnet search, no credentials needed)
 - `ZAMUNDA_LIFE_LIMIT=100` (optional, max results per search for Zamunda.LIFE, default: 100)
 - `ZAMUNDA_LIFE_BG_AUDIO_ONLY=false` (optional, return only Bulgarian audio torrents from Zamunda.LIFE - the site's "с българско аудио" filter)
+- `ZAMUNDA_LIFE_PROXY_URL` (optional, relay prefix for Zamunda.LIFE API requests when Cloudflare blocks the server IP with 403 - e.g. on Vercel; must forward GET {PROXY_URL}/api/torrents?... to https://zamunda.life/api/torrents?...)
 - `ZAMUNDA_NET_USERNAME` and `ZAMUNDA_NET_PASSWORD` (Zamunda.net credentials, if enabled)
 - `ZAMUNDA_CH_USERNAME` and `ZAMUNDA_CH_PASSWORD` (Zamunda.ch credentials, if enabled)
 - `ZAMUNDA_SE_USERNAME` and `ZAMUNDA_SE_PASSWORD` (Zamunda.se credentials, if enabled)
@@ -148,7 +149,7 @@ Only enabled trackers are initialized in `addon.js`. All enabled trackers are se
 - **No authentication required**: Public JSON API at `/api/torrents?q={query}&offset={n}&limit={n}`
 - **Archive coverage**: Indexes magnet links from the Zamunda.net archive, ArenaBG and Zelka
 - **CRITICAL query sanitization**: Punctuation in queries (`.`, `-`, `,`, `?`, `'`) causes HTTP 500 or zero matches - queries are sanitized to letters/digits/spaces before the request
-- **Cloudflare protection**: The site sits behind Cloudflare, which returns 403 to datacenter traffic it scores as bots (e.g. Vercel deployments). The tracker mitigates with browser-like headers, single-request searches (`limit=50` per request), a 15-minute result cache and one backoff retry on 403/429
+- **Cloudflare protection**: The site sits behind Cloudflare, which returns 403 to datacenter traffic it scores as bots (e.g. Vercel deployments). Mitigations: browser-like headers, single-request searches (`limit=50`), a 15-minute result cache, and a circuit breaker that pauses requests for 10 minutes after a 403 instead of retrying into the block. For a permanent fix, set `ZAMUNDA_LIFE_PROXY_URL` to a relay that forwards `/api/torrents` requests (e.g. your own server outside the blocked ASN)
 - **Year extraction**: The `description` field carries the canonical title and release year (e.g. "Blade Runner 2049 ... (2017)"), preferred over the torrent name which may contain title numbers that look like years
 - **Bulgarian audio filter**: `ZAMUNDA_LIFE_BG_AUDIO_ONLY=true` passes `bg_audio=true` to the API so only torrents with Bulgarian audio are returned (mirrors the "с българско аудио" button on the site)
 - **Pagination**: Up to 50 items per request via `limit` (multiple pages fetched up to `ZAMUNDA_LIFE_LIMIT`)
