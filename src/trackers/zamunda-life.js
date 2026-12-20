@@ -2,17 +2,54 @@ const axios = require('axios');
 const ZamundaLifeParser = require('../parsers/zamunda-life-parser');
 
 /**
+ * Result cache with TTL. Stremio re-requests the same movie repeatedly
+ * (catalog refreshes, user navigation), and every extra request to the
+ * public API risks Cloudflare flagging the addon's IP. A short TTL keeps
+ * results fresh while absorbing the duplicate traffic.
+ */
+class ResultCache {
+	constructor(ttlMs, maxEntries = 100) {
+		this.ttlMs = ttlMs;
+		this.maxEntries = maxEntries;
+		this.entries = new Map();
+	}
+
+	get(key) {
+		const entry = this.entries.get(key);
+		if (!entry) return null;
+		if (Date.now() - entry.t > this.ttlMs) {
+			this.entries.delete(key);
+			return null;
+		}
+		return entry.v;
+	}
+
+	set(key, value) {
+		if (this.entries.size >= this.maxEntries) {
+			// Evict the oldest entry (Map preserves insertion order)
+			this.entries.delete(this.entries.keys().next().value);
+		}
+		this.entries.set(key, { v: value, t: Date.now() });
+	}
+}
+
+/**
  * Zamunda.LIFE tracker (https://zamunda.life).
  *
  * Public JSON search API over an archive of magnet links collected from the
  * Zamunda.net archive, ArenaBG and Zelka. No authentication required.
  *
  * API quirks discovered by probing:
- * - Endpoint: GET /api/torrents?q={query}&offset={n} (20 items per page)
+ * - Endpoint: GET /api/torrents?q={query}&offset={n}&limit={n}
  * - Matching is case-insensitive AND-style over title + description
  * - Punctuation in the query (`.`, `-`, `,`, `?`, `'`, ...) triggers HTTP 500
  *   or zero matches, so queries must be sanitized to letters/digits/spaces
- * - offset is capped by the site itself (no results beyond the archive end)
+ * - The API honors `limit` and serves up to 50 items per request, so a full
+ *   search is usually ONE request instead of 5 pages of 20
+ * - The site sits behind Cloudflare, which scores datacenter traffic
+ *   (e.g. a Vercel deployment) as bot-like and answers 403 after the first
+ *   few requests. Browser-like headers, single-request searches, a result
+ *   cache and one retried attempt keep the addon under the radar.
  */
 class ZamundaLifeAPI {
 	constructor(config) {
@@ -25,12 +62,18 @@ class ZamundaLifeAPI {
 
 		this.config = {
 			baseUrl: process.env.ZAMUNDA_LIFE_DOMAIN || 'https://zamunda.life',
+			// API hard-caps each response at 50 items (larger values are ignored)
+			pageSize: 50,
 			limit: finalLimit,
-			pageSize: 20
+			requestTimeoutMs: 15000,
+			maxAttempts: 3,
+			retryDelayMs: 750,
+			cacheTtlMs: 15 * 60 * 1000 // 15 minutes
 		};
 
 		this.movieParser = new ZamundaLifeParser(this.config.baseUrl);
 		this.initialized = false;
+		this.searchCache = new ResultCache(this.config.cacheTtlMs);
 	}
 
 	/**
@@ -73,8 +116,79 @@ class ZamundaLifeAPI {
 	}
 
 	/**
+	 * Sleep helper for retry backoff
+	 * @param {number} ms - Milliseconds to wait
+	 */
+	sleep(ms) {
+		return new Promise(resolve => setTimeout(resolve, ms));
+	}
+
+	/**
+	 * Build browser-like request headers. The site's own frontend calls the
+	 * API as a same-origin XHR, so mirroring those headers keeps the addon's
+	 * traffic indistinguishable from the website's.
+	 * @returns {Object} Header map
+	 */
+	buildRequestHeaders() {
+		return {
+			'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+			'Accept': 'application/json, text/plain, */*',
+			'Accept-Language': 'en-US,en;q=0.9,bg;q=0.8',
+			'Referer': `${this.config.baseUrl}/`,
+			'Origin': this.config.baseUrl
+		};
+	}
+
+	/**
+	 * Fetch one page from the API with retries on transient errors.
+	 * 403/429 (Cloudflare rate-limiting) and network errors get a short
+	 * backoff retry; other HTTP errors fail immediately.
+	 * @param {string} sanitizedQuery - Sanitized search query
+	 * @param {number} offset - Page offset
+	 * @returns {Promise<Array>} Raw API items for this page
+	 */
+	async fetchPage(sanitizedQuery, offset) {
+		let lastError = null;
+
+		for (let attempt = 1; attempt <= this.config.maxAttempts; attempt++) {
+			try {
+				const response = await axios.get(`${this.config.baseUrl}/api/torrents`, {
+					params: {
+						q: sanitizedQuery,
+						offset: offset,
+						limit: this.config.pageSize
+					},
+					timeout: this.config.requestTimeoutMs,
+					headers: this.buildRequestHeaders()
+				});
+
+				return Array.isArray(response.data) ? response.data : [];
+			} catch (error) {
+				lastError = error;
+				const status = error.response ? error.response.status : null;
+
+				// Only transient errors are retried: Cloudflare 403/429 blocks
+				// and network-level failures (timeout, connection reset)
+				const transient = status === null || status === 403 || status === 429;
+
+				if (!transient || attempt === this.config.maxAttempts) {
+					throw error;
+				}
+
+				const delay = this.config.retryDelayMs * attempt;
+				console.warn(`⚠️ [Zamunda.life] ${status || 'network'} error on offset ${offset}, retrying in ${delay}ms (attempt ${attempt + 1}/${this.config.maxAttempts})`);
+				await this.sleep(delay);
+			}
+		}
+
+		throw lastError;
+	}
+
+	/**
 	 * Search the public API and return normalized movie objects.
-	 * Paginates up to `limit` results (site returns 20 items per page).
+	 * Uses the `limit` parameter to fetch up to 50 items per request, so a
+	 * full search is usually a single request (well below Cloudflare's bot
+	 * radar). Results are cached briefly to absorb Stremio's repeat requests.
 	 * @param {string} query - Raw search query
 	 * @returns {Promise<Array>} Normalized movie objects
 	 */
@@ -86,24 +200,21 @@ class ZamundaLifeAPI {
 			return [];
 		}
 
+		const cacheKey = sanitizedQuery.toLowerCase();
+		const cached = this.searchCache.get(cacheKey);
+		if (cached) {
+			console.log(`📊 [Zamunda.life] Cache hit for "${sanitizedQuery}" (${cached.length} torrents)`);
+			return cached;
+		}
+
 		const movies = [];
 		const pageSize = this.config.pageSize;
 		let offset = 0;
 
 		try {
 			while (offset < this.config.limit) {
-				const response = await axios.get(`${this.config.baseUrl}/api/torrents`, {
-					params: {
-						q: sanitizedQuery,
-						offset: offset
-					},
-					timeout: 15000,
-					headers: {
-						'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-					}
-				});
+				const items = await this.fetchPage(sanitizedQuery, offset);
 
-				const items = Array.isArray(response.data) ? response.data : [];
 				if (items.length === 0) {
 					break;
 				}
@@ -115,6 +226,7 @@ class ZamundaLifeAPI {
 					}
 				}
 
+				// A short page means the archive is exhausted
 				if (items.length < pageSize) {
 					break;
 				}
@@ -122,10 +234,16 @@ class ZamundaLifeAPI {
 				offset += pageSize;
 			}
 		} catch (error) {
-			console.error('❌ [Zamunda.life] Error searching API:', error.message);
-			return [];
+			// Return what we have; a partial result set is better than none
+			if (movies.length > 0) {
+				console.warn(`⚠️ [Zamunda.life] Error after fetching ${movies.length} torrents: ${error.message}`);
+			} else {
+				console.error(`❌ [Zamunda.life] Error searching API: ${error.message}`);
+			}
+			return movies;
 		}
 
+		this.searchCache.set(cacheKey, movies);
 		console.log(`📊 [Zamunda.life] Parsed ${movies.length} torrents for query "${sanitizedQuery}"`);
 		return movies;
 	}

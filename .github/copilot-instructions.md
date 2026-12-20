@@ -144,11 +144,12 @@ Only enabled trackers are initialized in `addon.js`. All enabled trackers are se
 - **Advantage**: No server-side storage of torrents, direct DHT/tracker network access
 
 ### Zamunda.LIFE Public Magnet Search
-- **No authentication required**: Public JSON API at `/api/torrents?q={query}&offset={n}`
+- **No authentication required**: Public JSON API at `/api/torrents?q={query}&offset={n}&limit={n}`
 - **Archive coverage**: Indexes magnet links from the Zamunda.net archive, ArenaBG and Zelka
 - **CRITICAL query sanitization**: Punctuation in queries (`.`, `-`, `,`, `?`, `'`) causes HTTP 500 or zero matches - queries are sanitized to letters/digits/spaces before the request
+- **Cloudflare protection**: The site sits behind Cloudflare, which returns 403 to datacenter traffic it scores as bots (e.g. Vercel deployments). The tracker mitigates with browser-like headers, single-request searches (`limit=50` per request), a 15-minute result cache and one backoff retry on 403/429
 - **Year extraction**: The `description` field carries the canonical title and release year (e.g. "Blade Runner 2049 ... (2017)"), preferred over the torrent name which may contain title numbers that look like years
-- **Pagination**: 20 items per page via `offset` (multiple pages fetched up to `ZAMUNDA_LIFE_LIMIT`)
+- **Pagination**: Up to 50 items per request via `limit` (multiple pages fetched up to `ZAMUNDA_LIFE_LIMIT`)
 - **Stream format**: Returns name with resolution (e.g., "zamunda.life\n1080p") plus 🇧🇬 flag and size from API metadata
 - **Invalid magnets**: Records without a 40-char hex infoHash are skipped (site marks them as lost)
 
