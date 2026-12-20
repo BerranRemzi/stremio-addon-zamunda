@@ -26,6 +26,7 @@ Required/Optional variables in `.env`:
 - `ZAMUNDA_RIP_LIMIT=50` (optional, max results per search for Zamunda.rip, default: 50)
 - `ZAMUNDA_LIFE=true/false` (enable Zamunda.LIFE - public magnet search, no credentials needed)
 - `ZAMUNDA_LIFE_LIMIT=100` (optional, max results per search for Zamunda.LIFE, default: 100)
+- `ZAMUNDA_LIFE_BG_AUDIO_ONLY=false` (optional, return only Bulgarian audio torrents from Zamunda.LIFE - the site's "с българско аудио" filter)
 - `ZAMUNDA_NET_USERNAME` and `ZAMUNDA_NET_PASSWORD` (Zamunda.net credentials, if enabled)
 - `ZAMUNDA_CH_USERNAME` and `ZAMUNDA_CH_PASSWORD` (Zamunda.ch credentials, if enabled)
 - `ZAMUNDA_SE_USERNAME` and `ZAMUNDA_SE_PASSWORD` (Zamunda.se credentials, if enabled)
@@ -149,6 +150,7 @@ Only enabled trackers are initialized in `addon.js`. All enabled trackers are se
 - **CRITICAL query sanitization**: Punctuation in queries (`.`, `-`, `,`, `?`, `'`) causes HTTP 500 or zero matches - queries are sanitized to letters/digits/spaces before the request
 - **Cloudflare protection**: The site sits behind Cloudflare, which returns 403 to datacenter traffic it scores as bots (e.g. Vercel deployments). The tracker mitigates with browser-like headers, single-request searches (`limit=50` per request), a 15-minute result cache and one backoff retry on 403/429
 - **Year extraction**: The `description` field carries the canonical title and release year (e.g. "Blade Runner 2049 ... (2017)"), preferred over the torrent name which may contain title numbers that look like years
+- **Bulgarian audio filter**: `ZAMUNDA_LIFE_BG_AUDIO_ONLY=true` passes `bg_audio=true` to the API so only torrents with Bulgarian audio are returned (mirrors the "с българско аудио" button on the site)
 - **Pagination**: Up to 50 items per request via `limit` (multiple pages fetched up to `ZAMUNDA_LIFE_LIMIT`)
 - **Stream format**: Returns name with resolution (e.g., "zamunda.life\n1080p") plus 🇧🇬 flag and size from API metadata
 - **Invalid magnets**: Records without a 40-char hex infoHash are skipped (site marks them as lost)

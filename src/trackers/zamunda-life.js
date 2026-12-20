@@ -65,6 +65,9 @@ class ZamundaLifeAPI {
 			// API hard-caps each response at 50 items (larger values are ignored)
 			pageSize: 50,
 			limit: finalLimit,
+			// Filter results to Bulgarian audio torrents only, mirroring the
+			// "с българско аудио" button on the site (bg_audio=true API param)
+			bgAudioOnly: process.env.ZAMUNDA_LIFE_BG_AUDIO_ONLY === 'true',
 			requestTimeoutMs: 15000,
 			maxAttempts: 3,
 			retryDelayMs: 750,
@@ -140,6 +143,26 @@ class ZamundaLifeAPI {
 	}
 
 	/**
+	 * Build the API query parameters for one page request.
+	 * @param {string} sanitizedQuery - Sanitized search query
+	 * @param {number} offset - Page offset
+	 * @returns {Object} Params for axios
+	 */
+	buildRequestParams(sanitizedQuery, offset) {
+		const params = {
+			q: sanitizedQuery,
+			offset: offset,
+			limit: this.config.pageSize
+		};
+
+		if (this.config.bgAudioOnly) {
+			params.bg_audio = true;
+		}
+
+		return params;
+	}
+
+	/**
 	 * Fetch one page from the API with retries on transient errors.
 	 * 403/429 (Cloudflare rate-limiting) and network errors get a short
 	 * backoff retry; other HTTP errors fail immediately.
@@ -153,11 +176,7 @@ class ZamundaLifeAPI {
 		for (let attempt = 1; attempt <= this.config.maxAttempts; attempt++) {
 			try {
 				const response = await axios.get(`${this.config.baseUrl}/api/torrents`, {
-					params: {
-						q: sanitizedQuery,
-						offset: offset,
-						limit: this.config.pageSize
-					},
+					params: this.buildRequestParams(sanitizedQuery, offset),
 					timeout: this.config.requestTimeoutMs,
 					headers: this.buildRequestHeaders()
 				});
@@ -200,7 +219,7 @@ class ZamundaLifeAPI {
 			return [];
 		}
 
-		const cacheKey = sanitizedQuery.toLowerCase();
+		const cacheKey = (this.config.bgAudioOnly ? 'bgaudio:' : '') + sanitizedQuery.toLowerCase();
 		const cached = this.searchCache.get(cacheKey);
 		if (cached) {
 			console.log(`📊 [Zamunda.life] Cache hit for "${sanitizedQuery}" (${cached.length} torrents)`);
